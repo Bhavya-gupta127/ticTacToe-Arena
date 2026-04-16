@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(mkdir -p \"e:\\\\Assignments\\\\ticTacToe\\\\nakama-data\\\\modules\")",
+      "Bash(npm run:*)",
+      "Bash(docker info:*)",
+      "Bash(wsl --list --verbose)",
+      "Read(//c/Users/Bhavya Gupta/AppData/Local/Docker/wsl/**)",
+      "Read(//e/Docker/**)",
+      "Bash(docker compose:*)",
+      "Bash(node_modules/.bin/tsc)"
+    ]
+  }
+}

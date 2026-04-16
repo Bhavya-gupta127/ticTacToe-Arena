@@ -1,0 +1,145 @@
+.screen {
+  min-height: 100dvh;
+  background: #11111b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  gap: 28px;
+}
+
+/* ── Banner ──────────────────────────────────────────────────────────────── */
+.bannerSection {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.bigSymbol {
+  font-size: 80px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.xColor { color: #1e1e2e; text-shadow: 0 0 0 #cdd6f4; color: #cdd6f4; }
+.oColor { color: #cdd6f4; }
+
+.resultLabel {
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+}
+
+.win   { color: #a6e3a1; }
+.draw  { color: #f9e2af; }
+.lose  { color: #f38ba8; }
+
+.points {
+  font-size: 18px;
+  font-weight: 700;
+  color: #a6e3a1;
+}
+
+/* ── Leaderboard ─────────────────────────────────────────────────────────── */
+.leaderboard {
+  width: 100%;
+  max-width: 420px;
+  background: #1e1e2e;
+  border: 1px solid #2e2e4e;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.lbHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid #2e2e4e;
+}
+
+.trophy { font-size: 18px; }
+
+.lbTitle {
+  color: #cdd6f4;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.table {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 28px 1fr 72px 52px 64px;
+  align-items: center;
+  padding: 10px 16px;
+  gap: 4px;
+  border-bottom: 1px solid #2e2e4e;
+  font-size: 13px;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.tableHeader {
+  color: #6c7086;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.myRow {
+  background: rgba(137, 180, 250, 0.08);
+}
+
+.colRank { color: #6c7086; font-weight: 700; }
+.colName {
+  color: #cdd6f4;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rowLabel { color: #6c7086; font-weight: 400; font-size: 11px; }
+.colWLD  { color: #a6adc8; text-align: center; }
+.colTime { color: #a6adc8; text-align: center; }
+.colScore {
+  color: #89b4fa;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* ── Play Again ──────────────────────────────────────────────────────────── */
+.playAgainBtn {
+  padding: 12px 40px;
+  background: #89b4fa;
+  color: #11111b;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+}
+
+.playAgainBtn:hover {
+  background: #b4d0fb;
+}
+
+.playAgainBtn:active {
+  transform: scale(0.97);
+}

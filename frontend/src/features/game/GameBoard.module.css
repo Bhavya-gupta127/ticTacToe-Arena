@@ -1,0 +1,221 @@
+.screen {
+  min-height: 100dvh;
+  background: #00a896;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 16px 16px;
+  gap: 16px;
+  font-family: inherit;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+.header {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.playerCard {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.15);
+  transition: background 0.2s;
+}
+
+.activeCard {
+  background: rgba(0, 0, 0, 0.30);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+.rightCard {
+  justify-content: flex-end;
+}
+
+.symbol {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.symbolO { color: #ffffff; }
+.symbolX { color: #1a1a2e; }
+
+.playerInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.playerName {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.playerLabel {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+}
+
+.turnIndicator {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #fff;
+  gap: 2px;
+}
+
+.turnSymbol {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.turnLabel {
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.85;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* ── Timer bar ─────────────────────────────────────────────────────────── */
+.timerBar {
+  width: 100%;
+  max-width: 400px;
+  height: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 3px;
+  position: relative;
+  overflow: hidden;
+}
+
+.timerFill {
+  height: 100%;
+  background: #fff;
+  border-radius: 3px;
+  transition: width 0.9s linear;
+}
+
+.timerText {
+  position: absolute;
+  right: 4px;
+  top: -20px;
+  font-size: 12px;
+  color: #fff;
+  font-weight: 600;
+}
+
+/* ── Banners ─────────────────────────────────────────────────────────────── */
+.graceBanner,
+.errorBanner {
+  width: 100%;
+  max-width: 400px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.graceBanner {
+  background: rgba(249, 226, 175, 0.2);
+  color: #f9e2af;
+  border: 1px solid rgba(249, 226, 175, 0.3);
+}
+
+.errorBanner {
+  background: rgba(243, 139, 168, 0.2);
+  color: #f38ba8;
+  border: 1px solid rgba(243, 139, 168, 0.3);
+}
+
+/* ── Board ──────────────────────────────────────────────────────────────── */
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  width: min(360px, 90vw);
+  aspect-ratio: 1;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 12px;
+  overflow: hidden;
+  /* Draw grid lines via box-shadow on cells */
+}
+
+.cell {
+  background: transparent;
+  border: none;
+  cursor: default;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 56px;
+  line-height: 1;
+  position: relative;
+  transition: background 0.15s;
+  min-height: 110px;
+}
+
+/* Grid lines via outline on cells */
+.cell:nth-child(-n+6) {
+  border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+}
+.cell:not(:nth-child(3n)) {
+  border-right: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.cell.clickable {
+  cursor: pointer;
+}
+
+.cell.clickable:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.cell.filled {
+  cursor: default;
+}
+
+.xMark {
+  color: #1a1a2e;
+  font-weight: 900;
+  font-size: 64px;
+  user-select: none;
+}
+
+.oMark {
+  color: #ffffff;
+  font-weight: 300;
+  font-size: 56px;
+  user-select: none;
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+.footer {
+  margin-top: auto;
+}
+
+.forfeitBtn {
+  padding: 8px 20px;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 6px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.forfeitBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}

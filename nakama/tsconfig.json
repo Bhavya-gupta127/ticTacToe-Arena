@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "es5",
+    "lib": ["es5", "es6", "es2015.iterable", "es2015.promise"],
+    "strict": false,
+    "esModuleInterop": false,
+    "outDir": "../nakama-data/modules",
+    "noImplicitAny": false,
+    "typeRoots": ["./types"]
+  },
+  "files": [
+    "types/nkruntime.d.ts",
+    "src/main.ts"
+  ]
+}

@@ -1,0 +1,72 @@
+version: "3.9"
+
+services:
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:14-alpine
+    container_name: ttt-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nakama}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdb}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - ttt-net
+
+  # ── Nakama ─────────────────────────────────────────────────────────────────
+  nakama:
+    image: heroiclabs/nakama:3.22.0
+    container_name: ttt-nakama
+    entrypoint:
+      - "/bin/sh"
+      - "-ecx"
+      - |
+        /nakama/nakama migrate up \
+          --database.address postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-localdb}@postgres:5432/${POSTGRES_DB:-nakama} && \
+        exec /nakama/nakama \
+          --name ttt-nakama \
+          --database.address postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-localdb}@postgres:5432/${POSTGRES_DB:-nakama} \
+          --socket.server_key ${NAKAMA_SERVER_KEY:-defaultkey} \
+          --logger.level INFO \
+          --session.token_expiry_sec 86400 \
+          --runtime.js_entrypoint "main.js" \
+          --runtime.path /nakama/data/modules
+    ports:
+      - "7349:7349"   # gRPC API
+      - "7350:7350"   # HTTP API / WebSocket
+      - "7351:7351"   # Nakama console (restrict in production!)
+    volumes:
+      - ./nakama-data:/nakama/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ttt-net
+    restart: unless-stopped
+
+  # ── Frontend (production build via nginx) ───────────────────────────────────
+  # Comment this out during development (use `npm run dev` instead)
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: ttt-frontend
+  #   ports:
+  #     - "80:80"
+  #   depends_on:
+  #     - nakama
+  #   networks:
+  #     - ttt-net
+
+volumes:
+  postgres-data:
+
+networks:
+  ttt-net:
+    driver: bridge
