@@ -1,5 +1,9 @@
+import { useEffect, useState } from 'react';
 import { useGameStore } from '../../store/gameStore';
+import { getClient } from '../../services/nakamaService';
 import styles from './ResultScreen.module.css';
+
+const NOTIFICATION_CODE_REMATCH = 1001;
 
 function formatTime(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -9,12 +13,31 @@ function formatTime(seconds: number): string {
 export default function ResultScreen() {
   const {
     session,
+    socket,
     matchResult,
     pointsGained,
     resultPlayers,
     resetMatch,
     setScreen,
+    setRematchKey,
   } = useGameStore();
+
+  const [opponentWantsRematch, setOpponentWantsRematch] = useState(false);
+
+  // Listen for rematch notification from opponent via the still-open socket
+  useEffect(() => {
+    if (!socket) return;
+
+    socket.onnotification = (notification) => {
+      if (notification.code === NOTIFICATION_CODE_REMATCH) {
+        setOpponentWantsRematch(true);
+      }
+    };
+
+    return () => {
+      socket.onnotification = () => {};
+    };
+  }, [socket]);
 
   const myUserId = session?.user_id ?? '';
 
@@ -40,7 +63,26 @@ export default function ResultScreen() {
   const winnerSymbol =
     matchResult === 'win' ? mySymbol : matchResult === 'lose' ? opponentSymbol : null;
 
-  const handlePlayAgain = () => {
+  const handleRematch = async () => {
+    const myId = session?.user_id ?? '';
+    const oppId = resultPlayers
+      ? (resultPlayers.X.user_id === myId ? resultPlayers.O.user_id : resultPlayers.X.user_id)
+      : '';
+    const key = (myId && oppId)
+      ? [myId, oppId].sort().map(id => id.replace(/-/g, '')).join('')
+      : null;
+
+    // Notify opponent we want a rematch (best-effort, non-blocking)
+    if (session && oppId) {
+      getClient().rpc(session, 'rpc_request_rematch', { opponent_id: oppId }).catch(() => {});
+    }
+
+    resetMatch(); // clears rematchKey — must come before setRematchKey
+    if (key) setRematchKey(key);
+    setScreen('matchmaking');
+  };
+
+  const handleFindNew = () => {
     resetMatch();
     setScreen('matchmaking');
   };
@@ -54,7 +96,6 @@ export default function ResultScreen() {
       stats: me.stats,
       isMe: true,
       isWinner: matchResult === 'win',
-      pointsGained: matchResult === 'win' ? pointsGained : matchResult === 'draw' ? pointsGained : 0,
     });
   }
   if (opp) {
@@ -64,7 +105,6 @@ export default function ResultScreen() {
       stats: opp.stats,
       isMe: false,
       isWinner: matchResult === 'lose',
-      pointsGained: matchResult === 'lose' ? 200 : matchResult === 'draw' ? 50 : 0,
     });
   }
   // Sort winner first
@@ -98,6 +138,13 @@ export default function ResultScreen() {
           )}
         </h1>
       </div>
+
+      {/* ── Opponent rematch nudge ─────────────────────────────────────── */}
+      {opponentWantsRematch && (
+        <div className={styles.rematchNudge}>
+          {opp?.display_name ?? 'Opponent'} wants a rematch!
+        </div>
+      )}
 
       {/* ── Leaderboard table ─────────────────────────────────────────── */}
       <div className={styles.leaderboard}>
@@ -138,9 +185,17 @@ export default function ResultScreen() {
       </div>
 
       {/* ── Actions ─────────────────────────────────────────────────────── */}
-      <button className={styles.playAgainBtn} onClick={handlePlayAgain}>
-        Play Again
-      </button>
+      <div className={styles.actions}>
+        <button
+          className={`${styles.rematchBtn} ${opponentWantsRematch ? styles.rematchBtnPulsing : ''}`}
+          onClick={handleRematch}
+        >
+          Rematch
+        </button>
+        <button className={styles.findNewBtn} onClick={handleFindNew}>
+          Find New Player
+        </button>
+      </div>
     </div>
   );
 }

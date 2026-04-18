@@ -54,31 +54,20 @@ export default function Matchmaking() {
       socketRef.current = sock;  // update ref immediately
       setSocket(sock);           // update store immediately (before connect)
 
-      sock.onmatchdata = (data) => {
-        const payload = decodeMatchData(data);
-        if (!payload) return;
-
-        switch (data.op_code) {
-          case OpCode.UPDATE_STATE:
-            applyServerState(payload as GameStatePayload);
-            setScreen('game');
-            break;
-          case OpCode.MATCH_OVER:
-            applyMatchOver(payload as MatchOverPayload, session.user_id ?? '');
-            break;
-          case OpCode.OPPONENT_DISCONNECTED: {
-            const p = payload as OpponentDisconnectedPayload;
-            setGraceCountdown(p.grace_seconds);
-            break;
-          }
-          case OpCode.MOVE_ERROR:
-            setErrorMessage('Invalid move — please try again.');
-            break;
-        }
-      };
-
       sock.ondisconnect = () => {
         setStatusMsg('Disconnected. Reconnecting…');
+        // Reconnect and re-enter the matchmaker
+        setTimeout(async () => {
+          try {
+            connectingRef.current = sock!.connect(session, false);
+            await connectingRef.current;
+            connectingRef.current = null;
+            matchmakerAddedRef.current = false;
+            await setupSocket();
+          } catch {
+            setStatusMsg('Connection failed. Please refresh the page.');
+          }
+        }, 2000);
       };
 
       // Store the promise so a StrictMode second invocation can await it too
@@ -90,14 +79,43 @@ export default function Matchmaking() {
       await connectingRef.current;
     }
 
+    // Always (re-)attach onmatchdata so returning from GameBoard doesn't leave
+    // a stale handler that never calls setScreen('game').
+    sock.onmatchdata = (data) => {
+      const payload = decodeMatchData(data);
+      if (!payload) return;
+
+      switch (data.op_code) {
+        case OpCode.UPDATE_STATE:
+          applyServerState(payload as GameStatePayload);
+          setScreen('game');
+          break;
+        case OpCode.MATCH_OVER:
+          applyMatchOver(payload as MatchOverPayload, session.user_id ?? '');
+          break;
+        case OpCode.OPPONENT_DISCONNECTED: {
+          const p = payload as OpponentDisconnectedPayload;
+          setGraceCountdown(p.grace_seconds);
+          break;
+        }
+        case OpCode.MOVE_ERROR:
+          setErrorMessage('Invalid move — please try again.');
+          break;
+      }
+    };
+
     // Guard: React StrictMode runs effects twice in dev — only add matchmaker once
     if (matchmakerAddedRef.current) return;
     matchmakerAddedRef.current = true;
 
-    // Enter matchmaker
-    const ticket = await sock.addMatchmaker('*', 2, 2, {}, {});
+    // Always search with '*' so rematch and find-next players can find each other.
+    // Advertise the rematch key as a property so the other player's rematch query
+    // can still prioritise us, but we never restrict who we can match with.
+    const rematchKey = useGameStore.getState().rematchKey;
+    const stringProps: Record<string, string> = rematchKey ? { rematch: rematchKey } : {};
+    const ticket = await sock.addMatchmaker('*', 2, 2, stringProps, {});
     setMatchmakerTicket(ticket.ticket);
-    setStatusMsg('Finding a random player…');
+    setStatusMsg(rematchKey ? 'Waiting for rematch…' : 'Finding a random player…');
 
     // When matched, join the authoritative match the server created
     sock.onmatchmakermatched = async (matched) => {
@@ -142,6 +160,7 @@ export default function Matchmaking() {
       }
     } catch {/* ignore */}
     setMatchmakerTicket(null);
+    useGameStore.getState().setRematchKey(null);
     setScreen('auth');
   };
 

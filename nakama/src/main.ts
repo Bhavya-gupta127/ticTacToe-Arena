@@ -75,11 +75,11 @@ interface MatchState {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function emptyBoard(): (CellSymbol | null)[] {
+export function emptyBoard(): (CellSymbol | null)[] {
   return [null, null, null, null, null, null, null, null, null];
 }
 
-function checkWinner(board: (CellSymbol | null)[]): CellSymbol | null {
+export function checkWinner(board: (CellSymbol | null)[]): CellSymbol | null {
   for (let i = 0; i < WIN_LINES.length; i++) {
     const [a, b, c] = WIN_LINES[i];
     if (board[a] && board[a] === board[b] && board[b] === board[c]) {
@@ -89,11 +89,16 @@ function checkWinner(board: (CellSymbol | null)[]): CellSymbol | null {
   return null;
 }
 
-function isDraw(board: (CellSymbol | null)[]): boolean {
-  return board.every(cell => cell !== null);
+export function isDraw(board: (CellSymbol | null)[]): boolean {
+  // Use explicit loop — Array.prototype.every may behave unexpectedly in goja
+  // when the array is passed through Go/JS boundaries between match ticks.
+  for (let i = 0; i < board.length; i++) {
+    if (board[i] === null) return false;
+  }
+  return true;
 }
 
-function buildStatePayload(state: MatchState): object {
+export function buildStatePayload(state: MatchState): object {
   return {
     board: state.board,
     active_turn: state.activeTurn,
@@ -109,17 +114,30 @@ function buildStatePayload(state: MatchState): object {
   };
 }
 
-function readPlayerStats(nk: nkruntime.Nakama, userId: string): PlayerStats {
+export function readPlayerStats(nk: nkruntime.Nakama, userId: string): PlayerStats {
   try {
     const objs = nk.storageRead([{ collection: COLLECTION, key: STATS_KEY, userId }]);
     if (objs && objs.length > 0) {
-      return JSON.parse(objs[0].value) as PlayerStats;
+      const raw = objs[0].value as unknown;
+      // Nakama goja may return the value as an already-parsed object OR as a JSON string.
+      // Handle both cases, and coerce all fields to numbers to guard against NaN.
+      let parsed: unknown = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+      if (parsed && typeof parsed === 'object') {
+        const s = parsed as Record<string, unknown>;
+        return {
+          wins:                     Number(s['wins'])                     || 0,
+          losses:                   Number(s['losses'])                   || 0,
+          draws:                    Number(s['draws'])                    || 0,
+          score:                    Number(s['score'])                    || 0,
+          total_time_played_seconds: Number(s['total_time_played_seconds']) || 0,
+        };
+      }
     }
   } catch (_) { /* first time player */ }
   return { wins: 0, losses: 0, draws: 0, score: 0, total_time_played_seconds: 0 };
 }
 
-function writePlayerStats(
+export function writePlayerStats(
   nk: nkruntime.Nakama,
   logger: nkruntime.Logger,
   userId: string,
@@ -130,17 +148,18 @@ function writePlayerStats(
       collection: COLLECTION,
       key: STATS_KEY,
       userId,
-      value: stats as unknown as string,
+      value: stats as unknown as string,   // goja marshals objects → JSON automatically
       permissionRead: 2,
       permissionWrite: 1,
     }]);
-    nk.leaderboardRecordWrite(LEADERBOARD_ID, userId, '', stats.score, {}, {});
+    const safeScore = (typeof stats.score === 'number' && !isNaN(stats.score)) ? stats.score : 0;
+    nk.leaderboardRecordWrite(LEADERBOARD_ID, userId, '', safeScore, 0 as unknown as { [key: string]: any }, {});
   } catch (e) {
     logger.error('Failed to write stats for %s: %s', userId, String(e));
   }
 }
 
-function finalizeMatch(
+export function finalizeMatch(
   nk: nkruntime.Nakama,
   logger: nkruntime.Logger,
   dispatcher: nkruntime.MatchDispatcher,
@@ -325,14 +344,23 @@ const matchLeave: nkruntime.MatchLeaveFunction = function (
     logger.info('Player left: %s', p.userId);
   }
 
-  // If game is in progress and a player left, start grace period
+  // If game is in progress and a player left, start/finalize grace period
   if (s.status === 'in_progress' && presences.length > 0) {
     const leftUserId = presences[0].userId;
-    s.disconnectedUserId = leftUserId;
-    s.disconnectedTick = s.tickCount;
 
-    const payload = JSON.stringify({ grace_seconds: Math.floor(GRACE_TICKS / TICK_RATE) });
-    dispatcher.broadcastMessage(OpCode.OPPONENT_DISCONNECTED, payload, null, null, true);
+    if (s.disconnectedUserId) {
+      // Second player also left while grace was running — no winner, abandon match
+      s.disconnectedUserId = '';
+      s.status = 'finished';
+      s.winner = '';
+    } else {
+      // First disconnect — start grace period
+      s.disconnectedUserId = leftUserId;
+      s.disconnectedTick = s.tickCount;
+
+      const payload = JSON.stringify({ grace_seconds: Math.floor(GRACE_TICKS / TICK_RATE) });
+      dispatcher.broadcastMessage(OpCode.OPPONENT_DISCONNECTED, payload, null, null, true);
+    }
   }
 
   return { state: s };
@@ -359,7 +387,7 @@ const matchLoop: nkruntime.MatchLoopFunction = function (
       logger.info('Grace period expired. Winner (by forfeit): %s', remainingUserId);
       finalizeMatch(nk, logger, dispatcher, s, remainingUserId);
       s.disconnectedUserId = '';
-      return { state: s };
+      return null;
     }
   }
 
@@ -466,7 +494,9 @@ const matchLoop: nkruntime.MatchLoopFunction = function (
         dispatcher.broadcastMessage(OpCode.UPDATE_STATE, payload, null, null, true);
         // Then finalize
         finalizeMatch(nk, logger, dispatcher, s, winnerUserId);
-      } else if (isDraw(s.board)) {
+      } else if (s.moveCount >= 9 || isDraw(s.board)) {
+        // Board full, no winner → draw
+        logger.info('Draw detected at move %d', s.moveCount);
         s.activeTurn = '';
         s.status = 'in_progress';
         const payload = JSON.stringify(buildStatePayload(s));
@@ -568,6 +598,42 @@ const rpcGetPlayerStats: nkruntime.RpcFunction = function (
   return JSON.stringify({ stats });
 };
 
+// ── RPC: Signal rematch intent to opponent ─────────────────────────────────────
+
+const NOTIFICATION_CODE_REMATCH = 1001;
+
+const rpcRequestRematch: nkruntime.RpcFunction = function (
+  ctx: nkruntime.Context,
+  logger: nkruntime.Logger,
+  nk: nkruntime.Nakama,
+  payload: string
+): string {
+  let opponentId = '';
+  try {
+    const data = JSON.parse(payload || '{}');
+    opponentId = data.opponent_id;
+  } catch (_) {
+    return JSON.stringify({ ok: false });
+  }
+
+  if (!opponentId) return JSON.stringify({ ok: false });
+
+  try {
+    nk.notificationsSend([{
+      userId: opponentId,
+      subject: 'rematch_requested',
+      content: { from_id: ctx.userId },
+      code: NOTIFICATION_CODE_REMATCH,
+      senderId: ctx.userId,
+      persistent: false,
+    }]);
+    return JSON.stringify({ ok: true });
+  } catch (e) {
+    logger.error('rpc_request_rematch error: %s', String(e));
+    return JSON.stringify({ ok: false });
+  }
+};
+
 // ── InitModule ────────────────────────────────────────────────────────────────
 
 function InitModule(
@@ -598,6 +664,13 @@ function InitModule(
   // RPCs
   initializer.registerRpc('rpc_get_leaderboard', rpcGetLeaderboard);
   initializer.registerRpc('rpc_get_player_stats', rpcGetPlayerStats);
+  initializer.registerRpc('rpc_request_rematch', rpcRequestRematch);
 
   logger.info('TicTacToe module loaded successfully');
 }
+
+// Named exports for the Jest test suite only.
+// Using `export { }` instead of `export const` on the declarations above keeps
+// all internal references as bare identifiers — Nakama's goja runtime requires
+// match handlers to be resolvable by global name, not as property expressions.
+export { matchInit, matchJoinAttempt, matchJoin, matchLeave, matchLoop };

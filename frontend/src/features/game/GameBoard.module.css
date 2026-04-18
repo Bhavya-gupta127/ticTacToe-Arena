@@ -87,6 +87,35 @@
   letter-spacing: 1px;
 }
 
+/* ── Turn banner ─────────────────────────────────────────────────────────── */
+.turnBanner {
+  width: 100%;
+  max-width: 400px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.myTurnBanner {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+.theirTurnBanner {
+  background: rgba(0, 0, 0, 0.15);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.7; }
+}
+
 /* ── Timer bar ─────────────────────────────────────────────────────────── */
 .timerBar {
   width: 100%;

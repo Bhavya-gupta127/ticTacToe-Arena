@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useGameStore } from '../../store/gameStore';
-import { OpCode } from '../../constants/nakama';
+import { OpCode, TIMED_TURN_SECONDS } from '../../constants/nakama';
 import { encodePayload, decodeMatchData } from '../../services/nakamaService';
 import { GameStatePayload, MatchOverPayload, OpponentDisconnectedPayload } from '../../types/game';
 import Cell from './Cell';
@@ -50,6 +50,7 @@ export default function GameBoard() {
           const p = payload as OpponentDisconnectedPayload;
           let remaining = p.grace_seconds;
           setGraceCountdown(remaining);
+          if (graceRef.current) clearInterval(graceRef.current);
           graceRef.current = setInterval(() => {
             remaining -= 1;
             if (remaining <= 0) {
@@ -113,7 +114,7 @@ export default function GameBoard() {
     <div className={styles.screen}>
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className={styles.header}>
-        <div className={`${styles.playerCard} ${mySymbol === activeTurn || (players && players[mySymbol!]?.user_id === activeTurn) ? styles.activeCard : ''}`}>
+        <div className={`${styles.playerCard} ${players && players[mySymbol!]?.user_id === activeTurn ? styles.activeCard : ''}`}>
           <span className={`${styles.symbol} ${styles.symbolO}`}>
             {mySymbol === 'O' ? '○' : '✕'}
           </span>
@@ -146,12 +147,19 @@ export default function GameBoard() {
         </div>
       </div>
 
+      {/* ── Turn banner ────────────────────────────────────────────────── */}
+      {gameStatus === 'in_progress' && (
+        <div className={`${styles.turnBanner} ${isMyTurn ? styles.myTurnBanner : styles.theirTurnBanner}`}>
+          {isMyTurn ? 'Your turn' : "Opponent's turn"}
+        </div>
+      )}
+
       {/* ── Timer ──────────────────────────────────────────────────────── */}
       {timerRemaining !== null && (
         <div className={styles.timerBar}>
           <div
             className={styles.timerFill}
-            style={{ width: `${(timerRemaining / 30) * 100}%` }}
+            style={{ width: `${(timerRemaining / TIMED_TURN_SECONDS) * 100}%` }}
           />
           <span className={styles.timerText}>{timerRemaining}s</span>
         </div>

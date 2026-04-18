@@ -88,6 +88,8 @@ cd nakama && npm run build && cd ..
 # Compiled JS appears in nakama-data/modules/main.js
 ```
 
+> **Build internals:** `npm run build` runs `tsc` then `scripts/patch-nakama-output.js`. The patch prepends an `exports` polyfill required by Nakama's goja JS runtime, which evaluates `main.js` in the global scope without a CommonJS wrapper. Do **not** skip this step or replace the compiled file manually.
+
 ### 3. Configure environment
 
 ```bash
@@ -108,6 +110,8 @@ Nakama will be available at:
 - API / WebSocket: `http://localhost:7350`
 - Console (admin): `http://localhost:7351` (credentials: `admin` / `password`)
 
+> **Fast matchmaking:** The `docker-compose.yml` sets `--matchmaker.interval_sec 1`, reducing the default 15-second matchmaker poll to ~1 second so local testing pairs players almost instantly. Remove or increase this flag in production if needed.
+
 ### 5. Start the React dev server
 
 ```bash
@@ -118,8 +122,10 @@ npm run dev
 
 ### 6. Test multiplayer locally
 
-Open **two browser tabs** at `http://localhost:3000`.  
-Enter different nicknames in each tab and click Continue → both will enter matchmaking and be paired automatically.
+Open `http://localhost:3000` in **two different browser profiles** (e.g., a normal window and an Incognito window, or two separate browser profiles).  
+Enter different nicknames and click Continue → both will enter matchmaking and be paired automatically.
+
+> **Why two profiles?** The game uses `localStorage` for persistent player identity (required for leaderboard continuity). Two tabs in the same profile share the same identity, so they cannot be treated as separate players.
 
 ---
 
@@ -141,8 +147,8 @@ Enter different nicknames in each tab and click Continue → both will enter mat
   "board": [null, "X", null, "O", null, null, null, "X", "O"],
   "active_turn": "<user_id>",
   "players": {
-    "X": { "userId": "...", "displayName": "ACE" },
-    "O": { "userId": "...", "displayName": "BOO" }
+    "X": { "user_id": "...", "display_name": "ACE" },
+    "O": { "user_id": "...", "display_name": "BOO" }
   },
   "status": "in_progress",
   "move_count": 4,
@@ -158,8 +164,8 @@ Enter different nicknames in each tab and click Continue → both will enter mat
   "winner_id": "<user_id>",
   "points_gained": 200,
   "players": {
-    "X": { "userId": "...", "displayName": "ACE", "stats": { "wins": 11, "losses": 2, "draws": 1, "score": 2300, "total_time_played_seconds": 500 } },
-    "O": { "userId": "...", "displayName": "BOO", "stats": { "wins": 2, "losses": 11, "draws": 1, "score": 500, "total_time_played_seconds": 650 } }
+    "X": { "user_id": "...", "display_name": "ACE", "stats": { "wins": 11, "losses": 2, "draws": 1, "score": 2300, "total_time_played_seconds": 500 } },
+    "O": { "user_id": "...", "display_name": "BOO", "stats": { "wins": 2, "losses": 11, "draws": 1, "score": 500, "total_time_played_seconds": 650 } }
   },
   "match_duration_seconds": 47
 }
@@ -191,6 +197,9 @@ Enter different nicknames in each tab and click Continue → both will enter mat
 |-----|---------|----------|
 | `rpc_get_leaderboard` | `{ "limit": 20 }` | `{ "records": [...] }` |
 | `rpc_get_player_stats` | `{ "user_id": "..." }` | `{ "stats": {...} }` |
+| `rpc_request_rematch` | `{ "opponent_id": "..." }` | `{ "ok": true }` |
+
+`rpc_request_rematch` sends a persistent-false notification to the opponent. The client picks this up via the Nakama notification channel and sets a `rematchKey` in the store, which is then advertised as a matchmaker string property so the two players find each other quickly.
 
 ---
 
@@ -278,10 +287,30 @@ npm run build
 
 ---
 
+## Unit Tests
+
+The Nakama server module has a Jest test suite covering all core logic:
+
+```bash
+cd nakama
+npm test
+```
+
+76 tests across 3 suites:
+- **gameLogic** — board helpers, win detection, draw detection, scoring
+- **matchHandlers** — matchInit, matchJoin, matchLeave, move processing, grace period, timer mode
+- **rpcs** — leaderboard, player stats, rematch RPC
+
+Tests run against the TypeScript source directly via `ts-jest` and do not require a running Nakama instance.
+
+---
+
 ## Bonus Features Implemented
 
 - **Leaderboard system** — persists W/L/D and score per player; displayed post-match
 - **Concurrent games** — each authoritative match is fully isolated in its own handler
 - **Timer mode** — 30-second per-turn countdown with auto-skip on timeout (pass `mode=timed` matchmaker property)
-- **Grace period** — 15 seconds for disconnected player to rejoin before forfeit
+- **Grace period** — 15 seconds for disconnected player to rejoin before forfeit; second disconnect cleanly abandons the match without awarding a spurious draw
 - **Session restore** — returning players skip the nickname screen automatically
+- **Turn indicator** — animated banner and player card highlight show whose turn it is in real time
+- **Rematch system** — after a game ends, players can request a rematch (targets the same opponent via matchmaker string properties) or find a new random player

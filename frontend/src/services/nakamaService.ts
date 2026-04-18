@@ -65,14 +65,14 @@ export async function authenticate(nickname: string): Promise<Session> {
       let session = Session.restore(savedToken, savedRefresh);
       if (!session.isexpired(Date.now() / 1000)) {
         // Update display name in case nickname changed
-        await client.updateAccount(session, { displayName: nickname });
+        await client.updateAccount(session, { display_name: nickname });
         saveNickname(nickname);
         return session;
       }
       // Refresh the session
       session = await client.sessionRefresh(session);
       persistSession(session);
-      await client.updateAccount(session, { displayName: nickname });
+      await client.updateAccount(session, { display_name: nickname });
       saveNickname(nickname);
       return session;
     } catch {
@@ -82,7 +82,7 @@ export async function authenticate(nickname: string): Promise<Session> {
 
   const session = await client.authenticateDevice(deviceId, true, nickname);
   persistSession(session);
-  await client.updateAccount(session, { displayName: nickname });
+  await client.updateAccount(session, { display_name: nickname });
   saveNickname(nickname);
   return session;
 }

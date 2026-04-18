@@ -48,11 +48,14 @@ interface GameStore {
   graceCountdown: number | null; // seconds remaining after opponent disconnects
 
   // ── Actions ──────────────────────────────────────────────────────────────
+  rematchKey: string | null;
+
   setScreen: (screen: Screen) => void;
   setAuth: (session: Session, nickname: string) => void;
   setSocket: (socket: Socket) => void;
   setMatchmakerTicket: (ticket: string | null) => void;
   setMatchId: (id: string) => void;
+  setRematchKey: (key: string | null) => void;
 
   applyServerState: (payload: GameStatePayload) => void;
   applyMatchOver: (payload: MatchOverPayload, myUserId: string) => void;
@@ -72,6 +75,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   nickname: '',
   socket: null,
   matchmakerTicket: null,
+  rematchKey: null,
   matchId: null,
   board: INITIAL_BOARD,
   players: null,
@@ -99,6 +103,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setMatchmakerTicket: (ticket) => set({ matchmakerTicket: ticket }),
 
   setMatchId: (id) => set({ matchId: id }),
+
+  setRematchKey: (key) => set({ rematchKey: key }),
 
   applyServerState: (payload) => {
     const { session } = get();
@@ -155,6 +161,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   resetMatch: () =>
     set({
       matchId: null,
+      rematchKey: null,
       board: INITIAL_BOARD,
       players: null,
       mySymbol: null,
@@ -180,6 +187,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       nickname: '',
       socket: null,
       matchmakerTicket: null,
+      rematchKey: null,
       matchId: null,
       board: INITIAL_BOARD,
       players: null,

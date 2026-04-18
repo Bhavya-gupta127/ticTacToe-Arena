@@ -29,5 +29,8 @@ export const Points = {
   LOSS: 0,
 } as const;
 
-// Grace period for reconnection (seconds, must mirror server)
+// Grace period for reconnection (seconds, must mirror server GRACE_TICKS / TICK_RATE)
 export const GRACE_PERIOD_SECONDS = 15;
+
+// Turn time limit in timed mode (seconds, must mirror server TIMED_MODE_TURN_SECONDS)
+export const TIMED_TURN_SECONDS = 30;

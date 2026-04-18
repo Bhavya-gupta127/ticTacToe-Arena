@@ -35,6 +35,7 @@ services:
           --socket.server_key ${NAKAMA_SERVER_KEY:-defaultkey} \
           --logger.level INFO \
           --session.token_expiry_sec 86400 \
+          --matchmaker.interval_sec 1 \
           --runtime.js_entrypoint "main.js" \
           --runtime.path /nakama/data/modules
     ports:

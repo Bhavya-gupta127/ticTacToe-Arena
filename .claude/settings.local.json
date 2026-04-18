@@ -9,7 +9,9 @@
       "Read(//c/Users/Bhavya Gupta/AppData/Local/Docker/wsl/**)",
       "Read(//e/Docker/**)",
       "Bash(docker compose:*)",
-      "Bash(node_modules/.bin/tsc)"
+      "Bash(node_modules/.bin/tsc)",
+      "Bash(npx tsc:*)",
+      "Bash(npm test:*)"
     ]
   }
 }
