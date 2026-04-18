@@ -2,8 +2,9 @@
 
 A production-ready, real-time multiplayer Tic-Tac-Toe game using a **server-authoritative architecture** powered by [Nakama](https://heroiclabs.com/nakama/).
 
-**Live Demo:** `https://your-deployed-url.com`  
-**Nakama Server:** `https://your-nakama-server.com`
+**Live Demo:** [https://tic-tac-toe-arena-silk.vercel.app](https://tic-tac-toe-arena-silk.vercel.app)  
+**Nakama Server:** [https://nakama.fitshake.co.in](https://nakama.fitshake.co.in)  
+**Health check:** [https://nakama.fitshake.co.in/healthcheck](https://nakama.fitshake.co.in/healthcheck)
 
 ---
 
@@ -13,10 +14,13 @@ A production-ready, real-time multiplayer Tic-Tac-Toe game using a **server-auth
 React Frontend (Vite + TypeScript)
         │  WebSocket (WSS) + REST (HTTPS)
         ▼
-Nakama Server (Docker, cloud-hosted)
+Nginx (TLS termination, reverse proxy)
         │
         ▼
-PostgreSQL Database
+Nakama 3.22 (Docker on AWS EC2 t3.micro)
+        │
+        ▼
+PostgreSQL 14 (Docker, same host)
 ```
 
 All game logic — move validation, win detection, turn management, scoring — runs exclusively on the Nakama server. The React client is a pure render layer.
@@ -29,7 +33,9 @@ All game logic — move validation, win detection, turn management, scoring — 
 | Device ID auth | Frictionless onboarding — no password required |
 | Zustand for state | Lightweight global state without boilerplate |
 | Op-code based messaging | Clear contract between client and server |
-| Grace period on disconnect | Fair play — opponent gets 15 s to reconnect |
+| Grace period on disconnect | Fair play — opponent gets 15 s before forfeit |
+| `localStorage` for identity | Persistent leaderboard identity across page refreshes |
+| Matchmaker query always `'*'` | Allows rematch and find-next players to pair with each other |
 
 ---
 
@@ -39,21 +45,26 @@ All game logic — move validation, win detection, turn management, scoring — 
 tictactoe/
 ├── frontend/                  # React + Vite app
 │   ├── src/
-│   │   ├── constants/nakama.ts   # Op codes, storage keys
-│   │   ├── types/game.ts         # Shared TypeScript types
+│   │   ├── constants/nakama.ts        # Op codes, storage keys, timing constants
+│   │   ├── types/game.ts              # Shared TypeScript types
 │   │   ├── services/nakamaService.ts  # Nakama JS SDK wrapper
-│   │   ├── store/gameStore.ts    # Zustand global state
+│   │   ├── store/gameStore.ts         # Zustand global state
 │   │   └── features/
-│   │       ├── auth/             # NicknameEntry screen
-│   │       ├── matchmaking/      # Matchmaking screen
-│   │       ├── game/             # GameBoard + Cell
-│   │       └── result/           # ResultScreen + leaderboard
+│   │       ├── auth/                  # NicknameEntry screen
+│   │       ├── matchmaking/           # Matchmaking screen + socket lifecycle
+│   │       ├── game/                  # GameBoard + Cell
+│   │       └── result/               # ResultScreen + leaderboard
 │   └── Dockerfile
 ├── nakama/
-│   └── src/main.ts               # Authoritative match handler + RPCs
+│   ├── src/
+│   │   ├── main.ts                    # Authoritative match handler + RPCs
+│   │   └── __tests__/                 # Jest test suites (76 tests)
+│   ├── scripts/patch-nakama-output.js # Post-build goja compatibility patch
+│   ├── tsconfig.json
+│   └── package.json
 ├── nakama-data/modules/          # Compiled JS (gitignored, auto-generated)
+├── nginx/default.conf            # Reverse proxy + TLS config
 ├── docker-compose.yml
-├── nginx/default.conf
 └── .env.example
 ```
 
@@ -65,7 +76,6 @@ tictactoe/
 
 - Node.js ≥ 18
 - Docker & Docker Compose
-- (Optional) `npm` globally installed
 
 ### 1. Clone and install dependencies
 
@@ -73,10 +83,7 @@ tictactoe/
 git clone <your-repo-url>
 cd tictactoe
 
-# Install frontend dependencies
 cd frontend && npm install && cd ..
-
-# Install Nakama module dependencies (for TypeScript types)
 cd nakama && npm install && cd ..
 ```
 
@@ -85,7 +92,7 @@ cd nakama && npm install && cd ..
 ```bash
 mkdir -p nakama-data/modules
 cd nakama && npm run build && cd ..
-# Compiled JS appears in nakama-data/modules/main.js
+# Output: nakama-data/modules/main.js
 ```
 
 > **Build internals:** `npm run build` runs `tsc` then `scripts/patch-nakama-output.js`. The patch prepends an `exports` polyfill required by Nakama's goja JS runtime, which evaluates `main.js` in the global scope without a CommonJS wrapper. Do **not** skip this step or replace the compiled file manually.
@@ -94,10 +101,10 @@ cd nakama && npm run build && cd ..
 
 ```bash
 cp .env.example .env
-# Edit .env if you need non-default values (defaults work for local dev)
+# Defaults work for local dev — no changes needed
 
 cp frontend/.env.example frontend/.env.local
-# Defaults point to localhost:7350
+# Defaults point to localhost:7350 — no changes needed
 ```
 
 ### 4. Start Nakama + PostgreSQL
@@ -110,7 +117,15 @@ Nakama will be available at:
 - API / WebSocket: `http://localhost:7350`
 - Console (admin): `http://localhost:7351` (credentials: `admin` / `password`)
 
-> **Fast matchmaking:** The `docker-compose.yml` sets `--matchmaker.interval_sec 1`, reducing the default 15-second matchmaker poll to ~1 second so local testing pairs players almost instantly. Remove or increase this flag in production if needed.
+Confirm the JS module loaded correctly:
+```bash
+docker logs ttt-nakama | grep -E "JS runtime|tictactoe"
+# Should show:
+# {"level":"info","msg":"JS runtime modules loaded"}
+# {"level":"info","msg":"Initialising match handler","id":"tictactoe"}
+```
+
+> **Fast matchmaking:** `docker-compose.yml` sets `--matchmaker.interval_sec 1`, reducing the default 15 s poll to ~1 s so local testing pairs players almost instantly.
 
 ### 5. Start the React dev server
 
@@ -122,10 +137,171 @@ npm run dev
 
 ### 6. Test multiplayer locally
 
-Open `http://localhost:3000` in **two different browser profiles** (e.g., a normal window and an Incognito window, or two separate browser profiles).  
-Enter different nicknames and click Continue → both will enter matchmaking and be paired automatically.
+Open `http://localhost:3000` in **two different browser profiles** (e.g., normal window + Incognito, or two separate Chrome profiles).  
+Enter different nicknames and click Continue — both enter matchmaking and pair automatically.
 
-> **Why two profiles?** The game uses `localStorage` for persistent player identity (required for leaderboard continuity). Two tabs in the same profile share the same identity, so they cannot be treated as separate players.
+> **Why two profiles?** The game uses `localStorage` for persistent player identity (required for leaderboard continuity). Two tabs in the same profile share the same identity and cannot be treated as separate players.
+
+---
+
+## Deployment
+
+### Deployed Infrastructure
+
+| Component | Service | Details |
+|-----------|---------|---------|
+| Frontend | Vercel | Auto-deploys from `main` branch |
+| Nakama + PostgreSQL | AWS EC2 | `t3.micro`, `ap-south-1` (Mumbai), Docker Compose |
+| TLS / Reverse proxy | Nginx + Certbot | Domain: `nakama.fitshake.co.in` |
+
+### Backend — AWS EC2
+
+#### 1. Launch EC2 instance
+
+- AMI: Ubuntu 22.04 LTS
+- Instance type: `t3.micro` (1 vCPU, 1 GB RAM — sufficient for development/demo)
+- Region: `ap-south-1` (Mumbai)
+- Security group — open inbound ports:
+
+| Port | Protocol | Purpose |
+|------|----------|---------|
+| 22 | TCP | SSH |
+| 80 | TCP | HTTP (redirects to HTTPS) |
+| 443 | TCP | HTTPS / WSS |
+| 7351 | TCP | Nakama console (**restrict to your IP in production**) |
+
+#### 2. Connect and install dependencies
+
+```bash
+ssh -i your-key.pem ubuntu@13.201.7.143
+
+# Docker
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker ubuntu && newgrp docker
+
+# Docker Compose plugin
+sudo apt install docker-compose-plugin -y
+
+# Node.js 20 (for building the Nakama module)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install nodejs -y
+
+# Nginx + Certbot
+sudo apt install nginx certbot python3-certbot-nginx -y
+```
+
+#### 3. Deploy the repo
+
+```bash
+git clone <your-repo-url> tictactoe
+cd tictactoe
+
+# Build Nakama server module
+mkdir -p nakama-data/modules
+cd nakama && npm install && npm run build && cd ..
+```
+
+#### 4. Configure environment
+
+```bash
+cp .env.example .env
+nano .env
+```
+
+```env
+NAKAMA_SERVER_KEY=<strong-random-key>
+POSTGRES_PASSWORD=<strong-password>
+POSTGRES_DB=nakama
+POSTGRES_USER=postgres
+```
+
+#### 5. Start services
+
+```bash
+docker compose up -d postgres nakama
+docker logs ttt-nakama --follow
+# Wait for "Initialising match handler" before proceeding
+```
+
+#### 6. Configure TLS and Nginx
+
+```bash
+# Point nakama.fitshake.co.in → 13.201.7.143 in your DNS first, then:
+sudo certbot certonly --nginx -d nakama.fitshake.co.in
+
+sudo cp nginx/default.conf /etc/nginx/sites-available/tictactoe
+sudo nano /etc/nginx/sites-available/tictactoe
+# Replace `your-domain.com` with `nakama.fitshake.co.in`
+# Update ssl_certificate paths:
+#   /etc/letsencrypt/live/nakama.fitshake.co.in/fullchain.pem
+#   /etc/letsencrypt/live/nakama.fitshake.co.in/privkey.pem
+
+sudo ln -s /etc/nginx/sites-available/tictactoe /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Verify: `curl https://nakama.fitshake.co.in/healthcheck` → should return `{}`
+
+#### 7. Redeploying after code changes
+
+```bash
+cd tictactoe
+git pull
+cd nakama && npm run build && cd ..
+docker compose restart nakama
+```
+
+---
+
+### Frontend — Vercel
+
+#### 1. Import the repo
+
+- Go to [vercel.com](https://vercel.com) → New Project → import your GitHub repo
+- Set **Root Directory** to `frontend`
+- Framework preset: **Vite**
+
+#### 2. Set environment variables
+
+In Vercel → Project → Settings → Environment Variables:
+
+| Variable | Value |
+|----------|-------|
+| `VITE_NAKAMA_HOST` | `nakama.fitshake.co.in` |
+| `VITE_NAKAMA_PORT` | `443` |
+| `VITE_NAKAMA_SERVER_KEY` | same value as `NAKAMA_SERVER_KEY` on the server |
+| `VITE_NAKAMA_USE_SSL` | `true` |
+
+#### 3. Deploy
+
+Vercel auto-deploys on every push to `main`. To trigger manually:
+
+```bash
+npx vercel --prod
+```
+
+---
+
+## Server Configuration
+
+### Nginx reverse proxy (`nginx/default.conf`)
+
+- Port 80 → 301 redirect to HTTPS
+- Port 443 → TLS termination with Let's Encrypt certificates
+- `/v2/*` → proxied to Nakama HTTP API (`nakama:7350`)
+- `/ws` → proxied to Nakama WebSocket with upgrade headers and 24 h timeouts
+- `/*` → static frontend files (for self-hosted frontend option)
+
+### Nakama (`docker-compose.yml`)
+
+Key flags passed to the Nakama binary:
+
+| Flag | Value | Purpose |
+|------|-------|---------|
+| `--matchmaker.interval_sec` | `1` | Fast pairing in dev/demo (default is 15 s) |
+| `--session.token_expiry_sec` | `86400` | 24 h sessions |
+| `--runtime.js_entrypoint` | `main.js` | Entry point for the goja JS runtime |
+| `--runtime.path` | `/nakama/data/modules` | Module directory (volume-mounted from `nakama-data/`) |
 
 ---
 
@@ -199,75 +375,13 @@ Enter different nicknames and click Continue → both will enter matchmaking and
 | `rpc_get_player_stats` | `{ "user_id": "..." }` | `{ "stats": {...} }` |
 | `rpc_request_rematch` | `{ "opponent_id": "..." }` | `{ "ok": true }` |
 
-`rpc_request_rematch` sends a persistent-false notification to the opponent. The client picks this up via the Nakama notification channel and sets a `rematchKey` in the store, which is then advertised as a matchmaker string property so the two players find each other quickly.
-
----
-
-## Deployment
-
-### 1. Provision a cloud server
-
-Recommended: DigitalOcean Droplet, AWS EC2, GCP Compute Engine (2 vCPU, 2 GB RAM minimum).
-
-Install Docker and Docker Compose on the server.
-
-### 2. Set up DNS
-
-Point your domain (e.g., `nakama.yourdomain.com`) to the server IP.
-
-### 3. Configure TLS with Certbot
-
-```bash
-sudo apt install certbot
-sudo certbot certonly --standalone -d nakama.yourdomain.com
-# Certificates placed in /etc/letsencrypt/live/nakama.yourdomain.com/
-```
-
-### 4. Deploy Nakama
-
-```bash
-# On the server
-git clone <repo> && cd tictactoe
-cp .env.example .env
-# Edit .env — set strong POSTGRES_PASSWORD and NAKAMA_SERVER_KEY
-nano .env
-
-# Compile server module
-cd nakama && npm install && npm run build && cd ..
-
-# Start services
-docker compose up -d
-```
-
-### 5. Configure Nginx as TLS reverse proxy
-
-```bash
-sudo apt install nginx
-sudo cp nginx/default.conf /etc/nginx/sites-available/tictactoe
-# Edit the file: replace domain, update ssl_certificate paths
-sudo ln -s /etc/nginx/sites-available/tictactoe /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
-```
-
-### 6. Deploy frontend to Vercel / Netlify
-
-```bash
-cd frontend
-# Set environment variables in the hosting dashboard:
-# VITE_NAKAMA_HOST=nakama.yourdomain.com
-# VITE_NAKAMA_PORT=443
-# VITE_NAKAMA_SERVER_KEY=<your-server-key>
-# VITE_NAKAMA_USE_SSL=true
-
-npm run build
-# Upload dist/ or connect the repo to Vercel/Netlify
-```
+`rpc_request_rematch` sends a non-persistent notification to the opponent. The client sets a `rematchKey` in the Zustand store and advertises it as a matchmaker string property so the two players find each other quickly.
 
 ---
 
 ## Environment Variables
 
-### Root `.env`
+### Root `.env` (backend server)
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -276,14 +390,23 @@ npm run build
 | `POSTGRES_USER` | `postgres` | PostgreSQL user |
 | `POSTGRES_PASSWORD` | `localdb` | PostgreSQL password — **change in production** |
 
-### `frontend/.env.local`
+### `frontend/.env.local` (local dev)
 
-| Variable | Default | Description |
-|----------|---------|-------------|
+| Variable | Value | Description |
+|----------|-------|-------------|
 | `VITE_NAKAMA_HOST` | `127.0.0.1` | Nakama server hostname |
-| `VITE_NAKAMA_PORT` | `7350` | Nakama port (443 in production with TLS) |
+| `VITE_NAKAMA_PORT` | `7350` | Nakama port |
 | `VITE_NAKAMA_SERVER_KEY` | `defaultkey` | Must match server-side key |
-| `VITE_NAKAMA_USE_SSL` | `false` | Set `true` in production |
+| `VITE_NAKAMA_USE_SSL` | `false` | HTTP for local dev |
+
+### Vercel environment variables (production)
+
+| Variable | Value |
+|----------|-------|
+| `VITE_NAKAMA_HOST` | `nakama.fitshake.co.in` |
+| `VITE_NAKAMA_PORT` | `443` |
+| `VITE_NAKAMA_SERVER_KEY` | *(same as server .env)* |
+| `VITE_NAKAMA_USE_SSL` | `true` |
 
 ---
 
@@ -305,6 +428,30 @@ Tests run against the TypeScript source directly via `ts-jest` and do not requir
 
 ---
 
+## Testing Multiplayer
+
+### Against the live server
+
+Open [https://tic-tac-toe-arena-silk.vercel.app](https://tic-tac-toe-arena-silk.vercel.app) in two different browser profiles (normal window + Incognito). Enter different nicknames — both players will be paired automatically within ~1–2 seconds.
+
+### Locally
+
+Follow the [Local Development Setup](#local-development-setup) steps above. Open `http://localhost:3000` in two different browser profiles.
+
+### Verifying the backend directly
+
+```bash
+# Health check
+curl https://nakama.fitshake.co.in/healthcheck
+
+# Leaderboard (no auth required for this RPC)
+curl -X POST https://nakama.fitshake.co.in/v2/rpc/rpc_get_leaderboard \
+  -H "Content-Type: application/json" \
+  -d '{"limit": 10}'
+```
+
+---
+
 ## Bonus Features Implemented
 
 - **Leaderboard system** — persists W/L/D and score per player; displayed post-match
@@ -314,3 +461,4 @@ Tests run against the TypeScript source directly via `ts-jest` and do not requir
 - **Session restore** — returning players skip the nickname screen automatically
 - **Turn indicator** — animated banner and player card highlight show whose turn it is in real time
 - **Rematch system** — after a game ends, players can request a rematch (targets the same opponent via matchmaker string properties) or find a new random player
+- **Auto-reconnect** — WebSocket reconnects on drop and re-enters matchmaking automatically
